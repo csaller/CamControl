@@ -63,6 +63,12 @@ enum ControlCatalog {
         ControlDescriptor(id: .zoom, displayName: "Zoom", group: .framing,
                           kind: .slider, unit: .percent,
                           target: HardwareTarget(.cameraTerminal(.zoomAbsolute), .uInt16)),
+        ControlDescriptor(id: .focusAuto, displayName: "Focus (Auto)", group: .framing,
+                          kind: .toggle, unit: .none,
+                          target: HardwareTarget(.cameraTerminal(.focusAuto), .boolean)),
+        ControlDescriptor(id: .focus, displayName: "Focus", group: .framing,
+                          kind: .slider, unit: .percent,
+                          target: HardwareTarget(.cameraTerminal(.focusAbsolute), .uInt16)),
         ControlDescriptor(id: .pan, displayName: "Pan", group: .framing,
                           kind: .slider, unit: .degrees,
                           target: HardwareTarget(.cameraTerminal(.panTiltAbsolute), .sInt32Tuple, tupleAxis: 0)),
@@ -76,6 +82,7 @@ enum ControlCatalog {
         AutoPair(autoID: .exposureAuto, manualID: .exposureTime, label: "Exposure", manualValue: 1),
         AutoPair(autoID: .whiteBalanceAuto, manualID: .whiteBalanceTemp, label: "White Balance",
                  manualValue: 0),
+        AutoPair(autoID: .focusAuto, manualID: .focus, label: "Focus", manualValue: 0),
     ]
 
     private static let byID: [ControlID: ControlDescriptor] =

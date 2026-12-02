@@ -93,7 +93,7 @@ struct ProfileStoreTests {
     }
 
     @Test func decodedSnapshotDropsUnknownKeys() {
-        let p = Profile(snapshot: ["brightness": 3, "focus": 40], reapplyOnConnect: false)
+        let p = Profile(snapshot: ["brightness": 3, "iris": 40], reapplyOnConnect: false)
         #expect(p.decodedSnapshot == [.brightness: 3])
     }
 }

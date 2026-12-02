@@ -33,6 +33,7 @@ struct ControlCatalogTests {
     @Test func autoPairsAreFoundByEitherMember() {
         #expect(ControlCatalog.autoPair(containing: .exposureTime)?.autoID == .exposureAuto)
         #expect(ControlCatalog.autoPair(containing: .whiteBalanceAuto)?.manualID == .whiteBalanceTemp)
+        #expect(ControlCatalog.autoPair(containing: .focus)?.autoID == .focusAuto)
         #expect(ControlCatalog.autoPair(containing: .gain) == nil)
     }
 
@@ -79,6 +80,13 @@ struct ControlCatalogTests {
         let snapshot: [ControlID: Int64] = [.whiteBalanceTemp: 4500, .whiteBalanceAuto: 0]
         let ids = ControlCatalog.orderedWrites(from: snapshot).map(\.0)
         #expect(ids == [.whiteBalanceAuto, .whiteBalanceTemp])
+    }
+
+    @Test func focusIsSkippedWhileAutofocusIsOn() {
+        let ids = ControlCatalog.orderedWrites(from: [.focus: 120, .focusAuto: 1]).map(\.0)
+        #expect(ids == [.focusAuto])
+        let manual = ControlCatalog.orderedWrites(from: [.focus: 120, .focusAuto: 0]).map(\.0)
+        #expect(manual == [.focusAuto, .focus])
     }
 
     @Test func exposureTimeIsSkippedWhileAutoExposureIsOn() {

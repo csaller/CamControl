@@ -44,6 +44,8 @@ enum PreviewFixtures {
 
         // FRAMING
         control(.zoom, min: 100, max: 500, value: 100),
+        control(.focusAuto, min: 0, max: 1, value: 0),              // manual → focus slider live
+        control(.focus, min: 0, max: 255, value: 128),
         control(.pan, min: -648_000, max: 648_000, resolution: 3600, value: 0),   // arc-seconds
         control(.tilt, min: -648_000, max: 648_000, resolution: 3600, value: 36_000), // 10°
     ]
