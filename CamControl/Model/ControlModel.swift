@@ -3,8 +3,8 @@
 //  Value types describing the fixed set of camera controls the app manipulates.
 //
 //  These are UI-facing "catalog entries", not raw UVC controls: Pan and Tilt are
-//  two entries backed by one CT control (PanTiltAbsolute, axes 0/1), and Exposure
-//  and White Balance are each an *auto pair* (Auto + manual value) rendered as one
+//  two entries backed by one CT control (PanTiltAbsolute, axes 0/1), and Exposure,
+//  White Balance and Focus are each an *auto pair* (Auto + manual value) rendered as one
 //  row. Each entry carries a `HardwareTarget` describing how to reach the hardware.
 //
 
@@ -15,7 +15,7 @@ enum ControlID: String, CaseIterable, Sendable {
     case exposureAuto, exposureTime, gain
     case backlight, antiFlicker, whiteBalanceAuto, whiteBalanceTemp
     case brightness, contrast, saturation, sharpness
-    case zoom, pan, tilt
+    case zoom, focusAuto, focus, pan, tilt
 }
 
 /// Which on-screen widget renders a control. Drives rendering independently of the

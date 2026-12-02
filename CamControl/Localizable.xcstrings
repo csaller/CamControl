@@ -255,6 +255,26 @@
         }
       }
     },
+    "Focus" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fokus"
+          }
+        }
+      }
+    },
+    "Focus (Auto)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fokus (automatisch)"
+          }
+        }
+      }
+    },
     "Framing" : {
       "localizations" : {
         "de" : {

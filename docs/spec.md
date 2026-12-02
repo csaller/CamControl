@@ -55,7 +55,7 @@ The code for communicating with USB cameras lives in `CamControl/UVC` (pure Swif
   the left end. Slider positions map back to native values, snapped to `GET_RES`.
 - The **numeric read-out** shown next to each slider is the native value converted to a friendly
   unit for display only:
-  - Gain, Brightness, Contrast, Saturation, Sharpness, Zoom → **percentage** = (value − min)/(max − min)×100
+  - Gain, Brightness, Contrast, Saturation, Sharpness, Zoom, Focus → **percentage** = (value − min)/(max − min)×100
   - Exposure time → **shutter speed**: native unit is 100 µs; "1/N s" below one second, whole
     seconds from one second up
   - White balance temperature → **Kelvin** (the native value directly)
@@ -65,7 +65,7 @@ The code for communicating with USB cameras lives in `CamControl/UVC` (pure Swif
 
 **Control → UI widget mapping**
 - Sliders (native range, with read-out): Gain (PU), Brightness (PU), Contrast (PU), Saturation (PU),
-  Sharpness (PU), White balance temperature (PU), Zoom (CT `ZoomAbsolute`), Pan + Tilt
+  Sharpness (PU), White balance temperature (PU), Zoom (CT `ZoomAbsolute`), Focus (CT `FocusAbsolute`), Pan + Tilt
   (both halves of CT `PanTiltAbsolute`).
 - Toggle: Backlight compensation (PU) — **off = control minimum, on = control maximum** (robust to
   ranges wider than 0/1).
@@ -79,6 +79,8 @@ The code for communicating with USB cameras lives in `CamControl/UVC` (pure Swif
     priority is full auto exposure. Without manual, or without either of those auto modes, the
     toggle counts as unsupported. Any mode other than manual shows as on.
   - White balance: PU `WhiteBalanceTemperatureAuto` plus the temperature slider.
+  - Focus: CT `FocusAuto` plus the focus slider (CT `FocusAbsolute`, shown as a percentage), in the
+    Framing section after Zoom.
   - Auto on → slider **disabled, frozen** at the last-read value (not polled). Auto off → slider
     enabled, initialized from the current read-back. The row renders whenever the manual control
     exists: both controls → Auto checkbox + slider; manual only → bare slider. Auto only or
