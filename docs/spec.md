@@ -182,6 +182,10 @@ The code for communicating with USB cameras lives in `CamControl/UVC` (pure Swif
 - The live preview runs an `AVCaptureSession` only while the window is open, for the selected
   camera; closing the window (→ accessory) stops it; reopening restarts it; switching cameras swaps
   the input.
+- When the camera offers more than one resolution / frame rate mode, a "Resolution" picker below
+  the camera picker (e.g. "3840 × 2160 @ 30 fps") switches the preview to that mode. It follows
+  mode changes made by other apps. It affects only CamControl's own preview session and is not
+  persisted; other apps choose their own mode.
 - Camera access (TCC) is requested on first preview. **If denied, the preview shows a placeholder
   with a link to Privacy & Security settings, but the controls still work** — UVC control writes go
   over USB (`device.usb` entitlement), independent of camera-access permission.
