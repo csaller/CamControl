@@ -24,6 +24,9 @@ struct ContentView: View {
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
                             pickerRowBottom = $0
                         }
+                    if showsLivePreview, model.preview.formatOptions.count > 1 {
+                        LabeledContent("Resolution") { formatPicker }
+                    }
                 }
                 if model.showsControls {
                     ControlSectionsView(model: model)
@@ -157,6 +160,24 @@ struct ContentView: View {
         .labelsHidden()
         .fixedSize()
         .disabled(model.cameras.isEmpty)
+    }
+
+    /// Resolution and frame rate of the live preview. Applies to the preview session only;
+    /// other apps choose their own mode.
+    private var formatPicker: some View {
+        Picker("", selection: formatBinding) {
+            ForEach(model.preview.formatOptions) { option in
+                Text(verbatim: option.label).tag(Optional(option))
+            }
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    private var formatBinding: Binding<VideoFormatOption?> {
+        Binding(
+            get: { model.preview.activeFormat },
+            set: { if let option = $0 { model.preview.selectFormat(option) } })
     }
 
     private var selectionBinding: Binding<String?> {

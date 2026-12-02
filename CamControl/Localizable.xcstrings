@@ -425,6 +425,16 @@
         }
       }
     },
+    "Resolution" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auflösung"
+          }
+        }
+      }
+    },
     "Saturation" : {
       "localizations" : {
         "de" : {
