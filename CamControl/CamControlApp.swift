@@ -52,6 +52,7 @@ struct CamControlApp: App {
         // window is closed and the app is a Dock-less accessory.
         MenuBarExtra("CamControl", image: "StatusIcon") {
             MenuBarMenu()
+                .environment(model)
         }
 
         Settings {
@@ -60,13 +61,31 @@ struct CamControlApp: App {
     }
 }
 
-/// The status-item dropdown. Open/About/Settings also activate the app: in accessory mode a
-/// window opened from the menu bar would otherwise appear behind the frontmost app.
+/// The status-item dropdown. Lists connected cameras' saved profiles for quick switching
+/// (even while the main window is closed). Open/About/Settings also activate the app: in
+/// accessory mode a window opened from the menu bar would otherwise appear behind the
+/// frontmost app.
 private struct MenuBarMenu: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
+        let entries = model.connectedCameraProfiles
+        if entries.count == 1, let entry = entries.first {
+            Section(entry.cameraName) {
+                profileItems(for: entry)
+            }
+            Divider()
+        } else if entries.count > 1 {
+            ForEach(entries) { entry in
+                Menu(entry.cameraName) {
+                    profileItems(for: entry)
+                }
+            }
+            Divider()
+        }
+
         Button("Show Main Window") {
             openWindow(id: "main")
             NSApp.activate()
@@ -83,6 +102,18 @@ private struct MenuBarMenu: View {
         Divider()
         Button("Quit CamControl") {
             NSApp.terminate(nil)
+        }
+    }
+
+    @ViewBuilder
+    private func profileItems(for entry: CameraProfilesEntry) -> some View {
+        ForEach(entry.profiles) { profile in
+            Toggle(profile.name, isOn: Binding(
+                get: { entry.activeProfileID == profile.id },
+                set: { _ in
+                    model.applyProfile(profile.id, to: entry.cameraKey, persistenceKey: entry.persistenceKey)
+                }
+            ))
         }
     }
 }

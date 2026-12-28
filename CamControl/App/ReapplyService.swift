@@ -59,14 +59,15 @@ final class ReapplyService {
         }
     }
 
-    /// Writes the camera's saved snapshot, if its profile asks for it, on the shared UVC
+    /// Writes the camera's saved snapshot, if its settings ask for it, on the shared UVC
     /// queue. The service opens the USB device on this first access.
     private func reapply(to info: USBCameraInfo) {
-        guard let profile = store.profile(for: info.persistenceKey), profile.reapplyOnConnect else {
+        let settings = store.settings(for: info.persistenceKey)
+        guard settings.reapplyOnConnect, let snapshot = settings.effectiveSnapshot else {
             log.notice("no reapply for \(info.name, privacy: .public) (no profile or flag off)")
             return
         }
-        let writes = ControlCatalog.orderedWrites(from: profile.decodedSnapshot)
+        let writes = ControlCatalog.orderedWrites(from: snapshot)
         Task { [weak self] in
             await USBCameraService.shared.apply(writes, to: info.key)
             log.notice("reapplied \(writes.count, privacy: .public) controls to \(info.name, privacy: .public)")

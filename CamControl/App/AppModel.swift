@@ -41,6 +41,16 @@ enum ControlRow: Identifiable {
     }
 }
 
+/// One connected controllable camera and its saved named profiles, for the menu bar.
+struct CameraProfilesEntry: Identifiable {
+    let id: String
+    let cameraKey: CameraKey
+    let persistenceKey: String
+    let cameraName: String
+    let profiles: [CameraProfile]
+    let activeProfileID: UUID?
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -56,8 +66,15 @@ final class AppModel {
     private(set) var cameraAccess: AVAuthorizationStatus =
         AVCaptureDevice.authorizationStatus(for: .video)
     /// The selected camera's "reapply on connect" flag; the footer toggle binds here via
-    /// `setReapply`. True ⇔ the camera has a saved profile (false when nothing is selected).
+    /// `setReapply`.
     private(set) var reapplyOnConnect = false
+    /// Named profiles for the currently selected camera, in display order.
+    private(set) var profiles: [CameraProfile] = []
+    /// ID of the currently active named profile for the selected camera, or nil.
+    private(set) var activeProfileID: UUID?
+    /// Monotonic counter bumped whenever `ProfileStore` mutates, so menu bar views
+    /// reading `connectedCameraProfiles` stay reactive.
+    private(set) var profileRevision = 0
 
     // MARK: - Collaborators
 
@@ -103,6 +120,33 @@ final class AppModel {
     var selectedCamera: Camera? {
         guard let id = selectedCameraID else { return nil }
         return cameras.first { $0.id == id }
+    }
+
+    var activeProfile: CameraProfile? {
+        guard let id = activeProfileID else { return nil }
+        return profiles.first { $0.id == id }
+    }
+
+    /// Connected controllable cameras that have at least one saved named profile.
+    /// Drives quick profile switching in the menu bar, even while the main window is closed.
+    var connectedCameraProfiles: [CameraProfilesEntry] {
+        _ = profileRevision
+        guard let store else { return [] }
+        let service = USBCameraService.shared
+        return cameras.compactMap { camera in
+            guard camera.isControllable,
+                  let key = CameraKey(sessionID: camera.id),
+                  let info = service.info(for: key) else { return nil }
+            let settings = store.settings(for: info.persistenceKey)
+            guard !settings.profiles.isEmpty else { return nil }
+            return CameraProfilesEntry(
+                id: camera.id,
+                cameraKey: key,
+                persistenceKey: info.persistenceKey,
+                cameraName: camera.name,
+                profiles: settings.profiles,
+                activeProfileID: settings.activeProfileID)
+        }
     }
 
     var isEmpty: Bool { selectedCamera == nil }
@@ -221,6 +265,8 @@ final class AppModel {
         // selection never shows a stale flag or autosaves under the wrong key.
         activeKey = nil
         reapplyOnConnect = false
+        profiles = []
+        activeProfileID = nil
         preview.setDevice(id: selectedCameraID)
         syncPreviewRunning()
         loadControls()
@@ -272,11 +318,15 @@ final class AppModel {
         }
     }
 
-    /// Loads the persisted reapply flag for `key` (drives the footer toggle). Does NOT apply
-    /// the snapshot to the hardware — foreground stays on live reads; all reapply is
-    /// `ReapplyService`'s job.
+    /// Loads the persisted settings for `key` (reapply flag and named profiles). Does NOT
+    /// apply any snapshot to the hardware — foreground stays on live reads; all connect-time
+    /// reapply is `ReapplyService`'s job.
     private func loadProfile(key: String) {
-        reapplyOnConnect = store?.profile(for: key)?.reapplyOnConnect ?? false
+        guard let store else { return }
+        let settings = store.settings(for: key)
+        reapplyOnConnect = settings.reapplyOnConnect
+        profiles = settings.profiles
+        activeProfileID = settings.activeProfile?.id
     }
 
     /// The fixed catalog rendered as all-unsupported — for an uncontrollable camera or one
@@ -316,7 +366,7 @@ final class AppModel {
             guard let self, !Task.isCancelled, self.selectedCameraID == cameraID else { return }
             for (id, value) in values { self.controls[id]?.value = value }
             self.settleTask = nil
-            self.saveIfReapplying()
+            self.saveCurrentState()
         }
     }
 
@@ -325,7 +375,7 @@ final class AppModel {
     func flushPendingSave() {
         guard settleTask != nil else { return }
         settleTask?.cancel(); settleTask = nil
-        saveIfReapplying()
+        saveCurrentState()
     }
 
     // MARK: - Background reapply coordination
@@ -355,31 +405,144 @@ final class AppModel {
         }
     }
 
-    // MARK: - Persistence (autosave / Reapply / Reset)
+    // MARK: - Persistence (autosave / Profiles / Reapply / Reset)
 
-    /// Writes the current values as the camera's saved profile — only while reapply is on,
-    /// since a profile exists exactly then.
-    private func saveIfReapplying() {
-        guard reapplyOnConnect, let store, let key = activeKey else { return }
-        store.upsert(Profile(snapshot: currentSnapshot(), reapplyOnConnect: true), for: key)
+    /// Persists the current control values: into the active named profile if one is
+    /// selected, otherwise into `defaultSnapshot` while `reapplyOnConnect` is on.
+    private func saveCurrentState() {
+        guard let store, let key = activeKey else { return }
+        let encoded = CameraProfile.encodeSnapshot(currentSnapshot())
+        if let profileID = activeProfileID {
+            let updated = store.update(for: key) { settings in
+                if let index = settings.profiles.firstIndex(where: { $0.id == profileID }) {
+                    settings.profiles[index].snapshot = encoded
+                }
+            }
+            profiles = updated.profiles
+            profileRevision += 1
+        } else if reapplyOnConnect {
+            store.update(for: key) { settings in
+                settings.reapplyOnConnect = true
+                settings.defaultSnapshot = encoded
+            }
+            profileRevision += 1
+        }
     }
 
-    /// Toggles "reapply on connect", persisting immediately: ON saves the current values as
-    /// the profile; OFF deletes the profile.
+    /// Toggles "reapply on connect", persisting immediately. Named profiles are preserved
+    /// regardless of the flag; turning reapply off only clears any fallback snapshot.
     func setReapply(_ on: Bool) {
         reapplyOnConnect = on
         guard let store, let key = activeKey else { return }
-        if on {
-            saveIfReapplying()
-        } else {
-            store.delete(for: key)
+        let encoded = CameraProfile.encodeSnapshot(currentSnapshot())
+        store.update(for: key) { settings in
+            settings.reapplyOnConnect = on
+            if on {
+                if settings.activeProfile == nil {
+                    settings.defaultSnapshot = encoded
+                }
+            } else {
+                settings.defaultSnapshot = nil
+            }
         }
+        profileRevision += 1
+    }
+
+    /// Creates a new named profile for the selected camera initialized with all current
+    /// control values (carrying over any changes from the current profile), and activates it.
+    func createProfile(named rawName: String) {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let store, let key = activeKey else { return }
+        flushPendingSave()
+        let profile = CameraProfile(name: name, snapshot: currentSnapshot())
+        let updated = store.update(for: key) { settings in
+            settings.profiles.append(profile)
+            settings.activeProfileID = profile.id
+            settings.defaultSnapshot = nil
+        }
+        profiles = updated.profiles
+        activeProfileID = profile.id
+        profileRevision += 1
+    }
+
+    /// Selects a named profile for the currently selected camera (or `nil` to detach from
+    /// profiles without altering hardware values).
+    func selectProfile(_ id: UUID?) {
+        guard let store, let key = activeKey else { return }
+        if let id {
+            guard let cameraKey = activeCamera else { return }
+            applyProfile(id, to: cameraKey, persistenceKey: key)
+            return
+        }
+        flushPendingSave()
+        let encoded = CameraProfile.encodeSnapshot(currentSnapshot())
+        store.update(for: key) { settings in
+            settings.activeProfileID = nil
+            settings.defaultSnapshot = settings.reapplyOnConnect ? encoded : nil
+        }
+        activeProfileID = nil
+        profileRevision += 1
+    }
+
+    /// Applies a saved named profile to a camera over USB and marks it active.
+    /// Works both from the main window and from the menu bar while the window is closed.
+    func applyProfile(_ profileID: UUID, to cameraKey: CameraKey, persistenceKey: String) {
+        guard let store else { return }
+        let settings = store.settings(for: persistenceKey)
+        guard let profile = settings.profiles.first(where: { $0.id == profileID }) else { return }
+
+        if persistenceKey == activeKey {
+            flushPendingSave()
+            activeProfileID = profileID
+        }
+        store.update(for: persistenceKey) { s in
+            s.activeProfileID = profileID
+            s.defaultSnapshot = nil
+        }
+        profileRevision += 1
+
+        let writes = ControlCatalog.orderedWrites(from: profile.decodedSnapshot)
+        Task { [weak self] in
+            await USBCameraService.shared.apply(writes, to: cameraKey)
+            log.notice("applied profile '\(profile.name, privacy: .public)' (\(writes.count, privacy: .public) controls)")
+            guard let self, self.activeKey == persistenceKey else { return }
+            self.refreshValuesFromDevice()
+        }
+    }
+
+    /// Renames a profile on the currently selected camera.
+    func renameProfile(_ id: UUID, to rawName: String) {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let store, let key = activeKey else { return }
+        let updated = store.update(for: key) { settings in
+            if let index = settings.profiles.firstIndex(where: { $0.id == id }) {
+                settings.profiles[index].name = name
+            }
+        }
+        profiles = updated.profiles
+        profileRevision += 1
+    }
+
+    /// Deletes a profile from the currently selected camera.
+    func deleteProfile(_ id: UUID) {
+        guard let store, let key = activeKey else { return }
+        let encoded = CameraProfile.encodeSnapshot(currentSnapshot())
+        let updated = store.update(for: key) { settings in
+            settings.profiles.removeAll { $0.id == id }
+            if settings.activeProfileID == id {
+                settings.activeProfileID = nil
+                settings.defaultSnapshot = settings.reapplyOnConnect ? encoded : nil
+            }
+        }
+        profiles = updated.profiles
+        activeProfileID = updated.activeProfile?.id
+        profileRevision += 1
     }
 
     /// Resets the live camera to its built-in defaults. Sliders snap to the *actual*
     /// post-reset readings (the camera may clamp), so the UI is re-seeded from a read-back;
-    /// with reapply on, those defaults become the saved profile. Call behind a confirmation
-    /// alert (it overwrites persisted data).
+    /// with an active profile or reapply on, those defaults become the saved snapshot.
+    /// Call behind a confirmation alert (it overwrites persisted data).
     func resetToDefaults() {
         guard let camera = activeCamera, activeKey != nil else { return }
         // A pending settle read-back would clobber the reset values — cancel it first.
@@ -395,7 +558,7 @@ final class AppModel {
             let values = await service.readValues(camera)
             guard let self, self.selectedCameraID == cameraID else { return }
             for (id, value) in values { self.controls[id]?.value = value }
-            self.saveIfReapplying()
+            self.saveCurrentState()
         }
     }
 

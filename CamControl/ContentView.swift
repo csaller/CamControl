@@ -12,6 +12,10 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var showingResetAlert = false
+    @State private var showingNewProfileAlert = false
+    @State private var showingRenameProfileAlert = false
+    @State private var showingDeleteProfileAlert = false
+    @State private var profileNameDraft = ""
     /// Bottom edge of the camera picker row in window coordinates; the empty state starts below it.
     @State private var pickerRowBottom: CGFloat = 0
 
@@ -26,6 +30,9 @@ struct ContentView: View {
                         }
                     if showsLivePreview, model.preview.formatOptions.count > 1 {
                         LabeledContent("Resolution") { formatPicker }
+                    }
+                    if model.showsControls {
+                        LabeledContent("Profile") { profileControls }
                     }
                 }
                 if model.showsControls {
@@ -58,10 +65,41 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             model.setPreviewActive(phase == .active)
         }
-        // A newly plugged camera can steal the selection while the Reset confirmation is
-        // up; dismiss it so a confirmed reset can't land on a different camera than named.
+        // A newly plugged camera can steal the selection while a confirmation alert is
+        // up; dismiss them so an action can't land on a different camera than named.
         .onChange(of: model.selectedCameraID) {
             showingResetAlert = false
+            showingNewProfileAlert = false
+            showingRenameProfileAlert = false
+            showingDeleteProfileAlert = false
+        }
+        .alert("New Profile", isPresented: $showingNewProfileAlert) {
+            TextField("Profile name", text: $profileNameDraft)
+            Button("Create") { model.createProfile(named: profileNameDraft) }
+                .disabled(profileNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Saves the current camera settings as a new profile.")
+        }
+        .alert("Rename Profile", isPresented: $showingRenameProfileAlert) {
+            TextField("Profile name", text: $profileNameDraft)
+            Button("Rename") {
+                if let id = model.activeProfileID {
+                    model.renameProfile(id, to: profileNameDraft)
+                }
+            }
+            .disabled(profileNameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Delete “\(model.activeProfile?.name ?? "")”?", isPresented: $showingDeleteProfileAlert) {
+            Button("Delete", role: .destructive) {
+                if let id = model.activeProfileID {
+                    model.deleteProfile(id)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This deletes the saved profile. The camera’s current settings won’t change.")
         }
     }
 
@@ -184,6 +222,56 @@ struct ContentView: View {
         Binding(
             get: { model.selectedCameraID },
             set: { model.selectedCameraID = $0 })
+    }
+
+    // MARK: - Profile row
+
+    private var profileControls: some View {
+        HStack(spacing: 6) {
+            Picker("", selection: profileBinding) {
+                Text("None").tag(UUID?.none)
+                if !model.profiles.isEmpty {
+                    Divider()
+                    ForEach(model.profiles) { profile in
+                        Text(profile.name).tag(UUID?.some(profile.id))
+                    }
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .disabled(model.profiles.isEmpty)
+
+            Button {
+                profileNameDraft = ""
+                showingNewProfileAlert = true
+            } label: {
+                Image(systemName: "plus")
+            }
+            .help("New Profile")
+
+            if let active = model.activeProfile {
+                Menu {
+                    Button("Rename…") {
+                        profileNameDraft = active.name
+                        showingRenameProfileAlert = true
+                    }
+                    Button("Delete", role: .destructive) {
+                        showingDeleteProfileAlert = true
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Profile Actions")
+            }
+        }
+    }
+
+    private var profileBinding: Binding<UUID?> {
+        Binding(
+            get: { model.activeProfileID },
+            set: { model.selectProfile($0) })
     }
 
     // MARK: - Empty state (no adjustable settings)
