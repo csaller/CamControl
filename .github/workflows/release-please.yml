@@ -1,0 +1,98 @@
+# Tracks semver releases with release-please and attaches an ad-hoc signed DMG built on the self-hosted Mac runner.
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-slim
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  build-dmg:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: [self-hosted, macOS, ARM64, csaller-mac]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          set-safe-directory: false
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Ensure XcodeGen via mise
+        run: |
+          mise trust
+          mise install xcodegen
+
+      - name: Generate Xcode project
+        run: mise exec -- xcodegen generate
+
+      - name: Run tests
+        run: |
+          xcodebuild test -project CamControl.xcodeproj -scheme CamControlTests \
+              -destination 'platform=macOS' \
+              -derivedDataPath build/release \
+              CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual
+
+      - name: Build and package DMG
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${VERSION%%-*}"
+          BUILD_NUMBER=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+
+          xcodebuild -project CamControl.xcodeproj -scheme CamControl -configuration Release \
+              -derivedDataPath build/release \
+              MARKETING_VERSION="$VERSION" \
+              CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+              CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual build
+
+          APP_PATH="build/release/Build/Products/Release/CamControl.app"
+          DMG_STAGE="build/release/dmg"
+          DMG_PATH="build/release/CamControl-${VERSION}.dmg"
+
+          rm -rf "$DMG_STAGE" "$DMG_PATH" "${DMG_PATH}.sha256"
+          mkdir -p "$DMG_STAGE"
+          cp -R "$APP_PATH" "$DMG_STAGE/"
+          ln -s /Applications "$DMG_STAGE/Applications"
+
+          hdiutil create -volname "CamControl" -srcfolder "$DMG_STAGE" \
+              -ov -format ULFO "$DMG_PATH"
+
+          (cd build/release && shasum -a 256 "CamControl-${VERSION}.dmg" > "CamControl-${VERSION}.dmg.sha256")
+
+      - name: Upload DMG to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          gh release upload "$TAG_NAME" \
+            "build/release/CamControl-${VERSION}.dmg" \
+            "build/release/CamControl-${VERSION}.dmg.sha256" \
+            --clobber
+
+      - name: Clean build directory
+        if: always()
+        run: rm -rf build/release CamControl.xcodeproj
