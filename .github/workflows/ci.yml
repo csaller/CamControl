@@ -1,4 +1,4 @@
-# Compiles the app and runs the unit tests on Apple silicon.
+# Compiles the app and runs the unit tests on the self-hosted Mac runner.
 name: CI
 
 on:
@@ -13,29 +13,42 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
-    runs-on: macos-26
+    # Public repo guard: only run on the self-hosted Mac for same-repo PRs or pushes.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, csaller-mac]
     steps:
       - uses: actions/checkout@v7
 
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Ensure XcodeGen via mise
+        run: |
+          mise trust
+          mise install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: mise exec -- xcodegen generate
 
-      # CI has no signing certificate, so all builds are signed ad hoc.
+      # CI builds are signed ad hoc so they need no Developer ID certificate.
       - name: Run tests
         run: |
           xcodebuild test -project CamControl.xcodeproj -scheme CamControlTests \
               -destination 'platform=macOS' \
+              -derivedDataPath build/ci \
               CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual
 
       - name: Build app
         run: |
           xcodebuild -project CamControl.xcodeproj -scheme CamControl -configuration Release \
+              -derivedDataPath build/ci \
               CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Manual build
+
+      - name: Clean build directory
+        if: always()
+        run: rm -rf build/ci CamControl.xcodeproj
