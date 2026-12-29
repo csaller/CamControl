@@ -23,6 +23,8 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, csaller-mac]
     steps:
       - uses: actions/checkout@v7
+        with:
+          set-safe-directory: false
 
       - name: Show Xcode version
         run: xcodebuild -version
